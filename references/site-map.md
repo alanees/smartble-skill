@@ -86,12 +86,15 @@ Class selector + one row per subject: teacher, `input[name=odd_classes]` (single
 One page lists every class (`div#<classroomId>`) with `tr[data-course-id][data-teacher-id][data-classroom-id][data-orig-odd][data-orig-even]`. Change `input[name=odd_classes]` / `input[name=even_classes]` with the native value setter + input/change; the sticky bar shows `تغييرات غير محفوظة: N` with `#bulkApplyBtn` (تطبيق التغييرات — use a ref-based click) → modal «تطبيق التغييرات وتوفيق الأيام الدراسية معها؟» → `نعم، تحديث`. Reload and read `data-orig-*` to verify.
 
 ## Substitution (انتظار) pages
-- Wizard step 2: radios `quotaOptions` (`auto`/`manual`); `حفظ واستمرار` on auto opens modal `تأكيد الحساب التلقائي` → `نعم، تابع`.
+- Wizard step 2: radios `quotaOptions` (`#autoQuota`/`#manualQuota`); `حفظ واستمرار` on auto opens modal `تأكيد الحساب التلقائي` → `نعم، تابع`. `#manualQuota` («توزيع محدد») came back with every quota 0 — prefer auto.
 - Wizard step 1: `#work-table-select` (`work_table_id`, warns «سيتم تغيير الجدول النشط الخاص بمدرستك»), `#distributionStyle` (2 = ثابت حسب الحصة). Buttons `#step1-submit-btn` etc. need ref-based clicks.
 - Wizard step 3: one `input[type=number]` per teacher (name `wc-<id>`), row text «NAME الحصص الحالية: n / أقصى عدد للحصص: 24»; `#step3-wt-per-class`; `#manualRankQuotas` (off = fair rotation of ranks).
 - Wizard step 4 (resets to defaults each visit): select with options `عدم التطبيق / تطبيق للمعلمين المنتدبين فقط / تطبيق لجميع المعلمين`, `#waiting-teachers-per-class`, `#waiting-teachers-last-class`, `#repeatInDay`, `#noWcAfterLastClass`, per-slot number inputs (last period of each day defaults to none), button `بدء التوزيع` (real click).
 - teacher-waiting-classes: `#update-list` builds the list (default 3 each), `#distribute-system` (0 متغير, 1 ثابت حسب الفصل والحصة, 2 ثابت حسب الحصة, 3 جداول متعددة). `#distribute-wc-count` (توزيع تلقائى) triggers a native confirm that freezes the tab — use the wizard instead.
 - edit-wc-table: day rows × period cells; names in `.teacher-nickname`; button `تعديل قائمة الانتظار` opens `#wcAssignModal` with `select[name=wct-select]` (only free teachers), `select[name=wct-priority]`, `إضافة معلم انتظار` (real click), trash icon → modal `حذف معلم منتظر` → `تأكيد`. Closing the modal reloads the page.
+
+## Advanced page (متقدم) — `/pro/pro_dashboard/advanced/`
+`التحكم في الجداول` lists every table with buttons `انقر لتعيين هذا الجدول كجدول نشط`, `تحديد كجدول حالي`, `تعديل الجدول`, `حذف الجدول` and a count (`20 الجداول`). `حذف الجدول` opens modal «تأكيد حذف الجدول <name>» with a text box («أدخل اسم الجدول هنا...»): the submit stays disabled until the exact name is typed. Type the name with a real click + `type` (that path is verified; a JS-set value also enabled the button, but that attempt hit the protected base table, so whether JS alone works is unknown), then ref-click the modal's `حذف الجدول`. The form action is `/pro/pro_dashboard/delete-table/<id>/`; check the id before submitting. Success banner `لقد تم حذف الجدول`. The base table answers `لا يمكنك حذف الجدول الأساسي للمدرسة`.
 
 ## Coordinates
 Screenshot frame width (e.g. 1475 or 1568) differs from `innerWidth` (e.g. 1627 or 1833) and changes between sessions — read both each time. Convert: `screenX = cssX * frameWidth / innerWidth` (same factor for Y). Scroll the element into view first.

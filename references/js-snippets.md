@@ -199,6 +199,23 @@ Object.entries(NAME).map(([id,n])=>{const a=load(id); return {n, tot:a.reduce((x
 ```
 For spread ≥ 2 run §5, using teacher ids instead of nicknames. Keep a candidate only if the other teacher's day stays ≤ 5 and her spread doesn't grow.
 
+## 6d. Consecutive-run audit + feasibility per teacher (edit page)
+```js
+const days=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس']; const NAME={}, busy={}, cls={}, nash={}, exists={};
+document.querySelectorAll('td[data-cell-day]').forEach(td=>{ if(td.dataset.isOffCell==='true') return; const d=td.dataset.cellDay, p=+td.dataset.cellClass, c=td.dataset.cellClassroom.replace(/\s+/g,'');
+  exists[d+'|'+c+'|'+p]=1; const o=td.querySelector('select').selectedOptions[0]; const txt=(o?.text||'').trim(); if(!txt||/^-+$/.test(txt)) return;
+  const [tch,subj]=txt.split(' - ').map(x=>x.trim()); if(subj==='نشاط') nash[d+'|'+c+'|'+p]=1; NAME[o.id]=tch; busy[o.id+'|'+d+'|'+p]=1; (cls[o.id]=cls[o.id]||new Set()).add(c);});
+const run=(id,d)=>{let r=0,b=0,n=0; for(let p=1;p<=7;p++){ if(busy[id+'|'+d+'|'+p]){r++;n++;b=Math.max(b,r);} else r=0;} return [n,b];};
+// free slots for a teacher = periods where at least one of her classes is not in pinned نشاط
+const slots=(id,d)=>[1,2,3,4,5,6,7].filter(p=>[...cls[id]].some(c=>exists[d+'|'+c+'|'+p]&&!nash[d+'|'+c+'|'+p])).length;
+Object.entries(NAME).map(([id,n])=>{const nr=days.map(d=>run(id,d)); const cap=days.reduce((a,d)=>{const s=slots(id,d); return a+s-Math.floor(s/4);},0);
+  return {n, load:nr.reduce((a,x)=>a+x[0],0), cap3:cap, perDay:nr.map(x=>x[0]+'/'+x[1]).join(' ')};}).filter(o=>/\/[3-9]/.test(o.perDay)).sort((a,b)=>b.load-a.load)
+```
+`perDay` = lessons/longest run. `load > cap3` means "no run over 3" is impossible for that teacher at her current load.
+
+## 6e. Chain-breaking swap search (edit page, after §7c + §7b)
+For each teacher-day with ≤4 lessons and a run ≥3, try swapping one of her lessons with another lesson of the same class: first the same day, then other days. Keep a candidate only if her run drops below 3, the other teacher gets no run of 3 or more, no double is split, no lock or closure is hit, and nobody goes above 5 a day. The usual outcome is none. Each break just moves the run of 3 to the other teacher (a 2-run becomes a 3-run), so report "no improving swap" with one example of why.
+
 ## 7. Teacher availability grid (teacher-customize)
 ```js
 const t=[...document.querySelectorAll('table')].find(t=>/الأحد/.test(t.innerText));
