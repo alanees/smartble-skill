@@ -50,6 +50,21 @@ const T={}; [...document.querySelectorAll('tr')].forEach(tr=>{const c=tr.cells; 
 Object.entries(T).flatMap(([t,v])=>{const g=new Set(v.filter(i=>i.s!=='نشاط').map(i=>i.g)); return v.filter(i=>i.s==='نشاط'&&!g.has(i.g)).map(i=>t+' → نشاط '+i.cl);})
 ```
 
+## 2d. Remove chips from one teacher (teacher-assignments/<id>/)
+`K` = `class|subject` keys (class without spaces). Guards: teacher name and table name in the page. Batch per teacher: `navigate` → this → `wait 3`.
+```js
+const N='TEACHER NAME PART', TABLE='CURRENT TABLE NAME', K=['سادس1|البدنية','سادس2|البدنية'];
+const T=document.body.innerText.replace(/[ \t]+/g,' ');
+if(!T.includes('إسنادات المعلم — '+N)||!T.includes(TABLE)) 'WRONG PAGE'; else {
+ const norm=s=>s.replace(/\s+/g,'').replace('حامس','خامس').replace('أول','اول'); const want=new Set(K), bad=[]; let sel=0;
+ document.querySelectorAll('td.ta-classroom-col').forEach(td=>{const c=norm(td.textContent); td.parentElement.querySelectorAll('button.ta-course-btn').forEach(b=>{
+   const k=c+'|'+b.childNodes[0].textContent.trim(); if(want.has(k)){want.delete(k); if(b.classList.contains('is-self')){b.click();sel++} else bad.push(k)}})});
+ if(bad.length||want.size) JSON.stringify({bad,missing:[...want]}); else {
+   document.querySelector('#ta-bulk-delete').click(); await new Promise(r=>setTimeout(r,700));
+   setTimeout(()=>document.querySelector('#unassignConfirmBtn').click(),50); 'removed '+sel }}
+```
+For adds use §2 with the same guards. After every add read `/تم الإسناد[^\n]*|يوجد تعارضات[^\n]*|الحصص المسندة:\s*\d+/g` — a conflict message means nothing was assigned.
+
 ## 3. Completeness check (any teacher-assignments page)
 ```js
 const all=[...document.querySelectorAll('button.ta-course-btn')];
@@ -145,7 +160,61 @@ td.scrollIntoView({block:'center'}); await new Promise(r=>setTimeout(r,500));
 const b=td.querySelector('.swap-button').getBoundingClientRect(); const f=1475/innerWidth; // 1475 = screenshot frame width
 ({visibleDays:[...new Set([...document.querySelectorAll('td[data-cell-day]')].filter(t=>t.offsetParent).map(t=>t.dataset.cellDay))], x:(b.x+b.width/2)*f, y:(b.y+b.height/2)*f})
 ```
-After selecting a source, the target cell shows an orange ⇄ icon in its header — take a screenshot to locate it.
+After selecting a source, the target cell shows an orange ⇄ icon in its header. Locate it without a screenshot: list the cell's visible buttons and click the one with class `swap-final-button`:
+```js
+window.__btns=async(day,cls,p)=>{const td=[...document.querySelectorAll('td[data-cell-day]')].find(td=>td.dataset.cellDay===day&&td.dataset.cellClass===String(p)&&td.dataset.cellClassroom.replace(/\s+/g,'')===cls);
+ td.scrollIntoView({block:'center'}); await new Promise(r=>setTimeout(r,400)); const f=FRAME_WIDTH/innerWidth;
+ return {txt:td.querySelector('select').selectedOptions[0].text.trim(), btns:[...td.querySelectorAll('button')].filter(b=>b.offsetParent).map(b=>{const r=b.getBoundingClientRect(); return b.className.match(/swap-\w+-?\w*/)?.[0]+'@'+Math.round((r.x+r.width/2)*f)+','+Math.round((r.y+r.height/2)*f)})};};
+```
+Preview check before confirming (the preview is not a `.modal.show`):
+```js
+const el=[...document.querySelectorAll('div,section')].filter(e=>/تبديل الحصص/.test(e.innerText)&&/جداول المعلمين/.test(e.innerText)&&e.offsetParent).sort((a,b)=>a.innerText.length-b.innerText.length)[0];
+const t=el.innerText, i=t.indexOf('تحذيرات'); const btn=[...el.querySelectorAll('button')].find(b=>/تأكيد التبديل/.test(b.textContent)); const r=btn.getBoundingClientRect(), f=FRAME_WIDTH/innerWidth;
+({warn:i>=0?t.slice(i,t.indexOf('جداول المعلمين')).replace(/\s+/g,' '):'none', confirm:Math.round((r.x+r.width/2)*f)+','+Math.round((r.y+r.height/2)*f)})
+```
+
+## 6b. Same-day swaps that make a repeated subject adjacent (edit page, after §7c)
+For each class-day where subject `S` appears twice apart, try moving one copy next to the other by swapping with the lesson there. Same day, so nobody's day load changes.
+```js
+const S='الرياضيات'; const G=__G,LOCK=__LOCK,CL=__CL,busy=__busy,OFF=__OFF;  // from §7c + §7b, busy = {teacherId|day|period: class}
+const days=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس']; const classes=[...new Set(Object.keys(G).map(k=>k.split('|')[1]))]; const out=[];
+for(const c of classes) for(const d of days){ const ps=[1,2,3,4,5,6,7].filter(p=>G[d+'|'+c+'|'+p]?.subj===S); if(ps.length<2||(ps.length===2&&ps[1]-ps[0]===1)) continue;
+ const M=G[d+'|'+c+'|'+ps[0]].t; const ok=[], bad=[];
+ const tryMove=(from,anchor)=>{ for(const q of [anchor-1,anchor+1]){ const tk=d+'|'+c+'|'+q; if(q<1||q===from||OFF.has(tk)||!(tk in G)) continue; const X=G[tk];
+   if(LOCK[tk]||LOCK[d+'|'+c+'|'+from]||X?.subj===S) continue; const iss=[];
+   const bm=busy[M+'|'+d+'|'+q]; if(bm&&bm!==c) iss.push('S teacher busy'); if(CL[M]?.includes(d.slice(0,3)+q)) iss.push('S teacher closed');
+   if(X){ const bx=busy[X.t+'|'+d+'|'+from]; if(bx&&bx!==c) iss.push(X.tch+' busy'); if(CL[X.t]?.includes(d.slice(0,3)+from)) iss.push(X.tch+' closed');
+     if([q-1,q+1].some(r=>G[d+'|'+c+'|'+r]?.subj===X.subj)) iss.push('splits '+X.subj+' double'); }
+   (iss.length?bad:ok).push(from+'→'+q+' '+(X?X.subj+'/'+X.tch:'empty')+(iss.length?' ['+iss+']':'')); } };
+ tryMove(ps[1],ps[0]); tryMove(ps[0],ps[1]); out.push(c+' '+d+' ح'+ps.join('+')+' | OK: '+(ok.join(' ; ')||'—')); }
+out
+```
+Cross-day variant: move one copy to a day where `S` appears once, next to it (check that the swapped lesson's subject isn't already on the source day). It changes two teachers' day loads, so report them.
+
+## 6c. Day-balance review (edit page, after §7c and §7b)
+```js
+const busy=__busy, NAME=__NAME; const days=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس'];
+const load=id=>days.map(d=>Object.keys(busy).filter(k=>k.startsWith(id+'|'+d+'|')).length);
+Object.entries(NAME).map(([id,n])=>{const a=load(id); return {n, tot:a.reduce((x,y)=>x+y,0), a:a.join('/'), spread:Math.max(...a)-Math.min(...a)};}).sort((x,y)=>y.spread-x.spread)
+```
+For spread ≥ 2 run §5, using teacher ids instead of nicknames. Keep a candidate only if the other teacher's day stays ≤ 5 and her spread doesn't grow.
+
+## 6d. Consecutive-run audit + feasibility per teacher (edit page)
+```js
+const days=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس']; const NAME={}, busy={}, cls={}, nash={}, exists={};
+document.querySelectorAll('td[data-cell-day]').forEach(td=>{ if(td.dataset.isOffCell==='true') return; const d=td.dataset.cellDay, p=+td.dataset.cellClass, c=td.dataset.cellClassroom.replace(/\s+/g,'');
+  exists[d+'|'+c+'|'+p]=1; const o=td.querySelector('select').selectedOptions[0]; const txt=(o?.text||'').trim(); if(!txt||/^-+$/.test(txt)) return;
+  const [tch,subj]=txt.split(' - ').map(x=>x.trim()); if(subj==='نشاط') nash[d+'|'+c+'|'+p]=1; NAME[o.id]=tch; busy[o.id+'|'+d+'|'+p]=1; (cls[o.id]=cls[o.id]||new Set()).add(c);});
+const run=(id,d)=>{let r=0,b=0,n=0; for(let p=1;p<=7;p++){ if(busy[id+'|'+d+'|'+p]){r++;n++;b=Math.max(b,r);} else r=0;} return [n,b];};
+// free slots for a teacher = periods where at least one of her classes is not in pinned نشاط
+const slots=(id,d)=>[1,2,3,4,5,6,7].filter(p=>[...cls[id]].some(c=>exists[d+'|'+c+'|'+p]&&!nash[d+'|'+c+'|'+p])).length;
+Object.entries(NAME).map(([id,n])=>{const nr=days.map(d=>run(id,d)); const cap=days.reduce((a,d)=>{const s=slots(id,d); return a+s-Math.floor(s/4);},0);
+  return {n, load:nr.reduce((a,x)=>a+x[0],0), cap3:cap, perDay:nr.map(x=>x[0]+'/'+x[1]).join(' ')};}).filter(o=>/\/[3-9]/.test(o.perDay)).sort((a,b)=>b.load-a.load)
+```
+`perDay` = lessons/longest run. `load > cap3` means "no run over 3" is impossible for that teacher at her current load.
+
+## 6e. Chain-breaking swap search (edit page, after §7c + §7b)
+For each teacher-day with ≤4 lessons and a run ≥3, try swapping one of her lessons with another lesson of the same class: first the same day, then other days. Keep a candidate only if her run drops below 3, the other teacher gets no run of 3 or more, no double is split, no lock or closure is hit, and nobody goes above 5 a day. The usual outcome is none. Each break just moves the run of 3 to the other teacher (a 2-run becomes a 3-run), so report "no improving swap" with one example of why.
 
 ## 7. Teacher availability grid (teacher-customize)
 ```js
@@ -174,7 +243,10 @@ document.querySelectorAll('td[data-cell-day]').forEach(td=>{const k=td.dataset.c
   if(td.dataset.isOffCell==='true') OFF.add(k); const o=td.querySelector('select').selectedOptions[0]; const txt=(o?.text||'').trim();
   if(!txt||/^-+$/.test(txt)){G[k]=null;return;} const [tch,subj]=txt.split(' - ').map(x=>x.trim()); G[k]={t:o.id,tch,subj};
   const l=td.querySelector('.btn-lock-cell'); LOCK[k]=!!(l&&!l.classList.contains('hidden'));});
+const NAME={}, busy={}; Object.entries(G).forEach(([k,v])=>{if(!v) return; const [d,c,p]=k.split('|'); NAME[v.t]=v.tch; busy[v.t+'|'+d+'|'+p]=c;});
+Object.assign(window,{__G:G,__LOCK:LOCK,__OFF:OFF,__NAME:NAME,__busy:busy});
 ```
+For §6b/§6c also store closures by id: run §7b over `Object.keys(NAME)` and keep `CL[id]=['الأ3',…]` (day's first 3 letters + period) in `window.__CL`.
 
 ## 7d. Substitution schedule audit (edit-wc-table)
 ```js
@@ -183,6 +255,22 @@ const tb=[...document.querySelectorAll('table')].find(t=>/الأحد/.test(t.inn
   grid[d]=[...r.cells].slice(1).map((c,i)=>{const n=[...c.querySelectorAll('.teacher-nickname')].map(e=>e.textContent.trim()); n.forEach(x=>cnt[x]=(cnt[x]||0)+1); return 'ح'+(i+1)+': '+(n.join(' + ')||'—');});});
 ({grid, cnt})
 ```
+## 7e. Substitution check against the timetable (edit-wc-table; fetches table-preview)
+```js
+const days=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس']; const EXCLUDED=[/* nicknames, e.g. 'س١' */];
+const tb=[...document.querySelectorAll('table')].find(t=>/الأحد/.test(t.innerText)); const W={}, cnt={};
+[...tb.querySelectorAll('tr')].forEach(r=>{const d=r.cells[0]?.innerText.trim(); if(!days.includes(d)) return;
+ [...r.cells].slice(1).forEach((c,i)=>{const n=[...c.querySelectorAll('.teacher-nickname')].map(e=>e.textContent.trim()); W[d+'|'+(i+1)]=n; n.forEach(x=>cnt[x]=(cnt[x]||0)+1);});});
+const doc=new DOMParser().parseFromString(await fetch('/pro/pro_smart_table/table-preview/').then(r=>r.text()),'text/html');
+const rows=[...doc.querySelectorAll('tr')].filter(tr=>tr.cells.length>3&&/^(اول|ثاني|ثالث|رابع|خامس|حامس|سادس)/.test(tr.cells[0].textContent.trim())); const N=rows.length/5, busy=new Set();
+rows.forEach((tr,ri)=>{const d=days[Math.floor(ri/N)]; [...tr.cells].slice(1).forEach((c,i)=>{const l=c.textContent.split('\n').map(s=>s.trim()).filter(s=>s&&s!=='—'&&!/^[—\s]*\d+:\d+/.test(s)); if(l.length>=2) busy.add(l[1]+'|'+d+'|'+(i+1));});});
+({slots:Object.keys(W).length, total:Object.values(cnt).reduce((a,b)=>a+b,0),
+  short:Object.entries(W).filter(([k,n])=>n.length<2).map(([k,n])=>k+':'+n.length),
+  teachingWhileSub:Object.entries(W).flatMap(([k,ns])=>ns.filter(n=>busy.has(n+'|'+k)).map(n=>k+' '+n)),
+  excludedHit:Object.keys(cnt).filter(n=>EXCLUDED.some(e=>n.startsWith(e))), cnt})
+```
+Nicknames must be unique for this check (§3 of SKILL.md). Slots set to 0 in step 4 (last period, نشاط) show up in `short` by design.
+
 To set wizard step-3 quotas: `const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set; set.call(input,'0'); input.dispatchEvent(new Event('input',{bubbles:true})); input.dispatchEvent(new Event('change',{bubbles:true}));`
 
 ## 8. Quality summary (table-quality)
@@ -214,3 +302,14 @@ const done=[]; for(const [n,l] of Object.entries(want)){const c=card(n); if(!c){
   [...c.querySelectorAll('button')].find(b=>b.innerText.trim()===l).click(); done.push(n+' → '+l); await new Promise(r=>setTimeout(r,400));} done
 ```
 Cards re-order after each change (raised → top), which is why each card is looked up fresh. Then real-click `احفظ` in the sticky bar (top-left), reload, verify with §9.
+
+## 10. Make a subject a double in تخصيص المواد (courses page), then ref-click `#bulkApplyBtn`
+Example: every class with رياضيات 6 singles → 4 singles + 1 double (weekly total stays 6).
+```js
+if(!/CURRENT TABLE NAME/.test(document.body.innerText)) 'WRONG TABLE'; else {
+const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set; const fire=i=>{i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));};
+const rows=[...document.querySelectorAll('tr[data-course-id]')].filter(tr=>tr.cells[0].innerText.trim()==='الرياضيات'&&tr.dataset.origOdd==='6'&&tr.dataset.origEven==='0');
+rows.forEach(tr=>{const o=tr.querySelector('input[name=odd_classes]'), e=tr.querySelector('input[name=even_classes]'); set.call(o,'4'); fire(o); set.call(e,'1'); fire(e);});
+({changed:rows.length, totals:rows.map(tr=>tr.querySelector('.total-weekly-classes').innerText.trim()), bar:document.getElementById('bulkApplyBtn').closest('div').innerText.replace(/\s+/g,' ')}) }
+```
+Then `find` «تطبيق التغييرات» → ref click → modal → ref click `نعم، تحديث`. Reload and count `data-orig-odd`/`data-orig-even`. Lessons already placed stay where they are until you repair or regenerate (§4 of SKILL.md).
